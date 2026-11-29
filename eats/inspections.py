@@ -156,10 +156,14 @@ class InspectionData:
         resp.raise_for_status()
         return resp.json()
 
-    async def search(self, name: str, borough: Borough | None = None) -> list[Restaurant]:
+    async def search(
+        self, name: str, borough: Borough | None = None, street: str | None = None
+    ) -> list[Restaurant]:
         where = f"upper(dba) like {soql_string('%' + name.upper() + '%')}"
         if borough:
             where += f" AND boro = {soql_string(borough)}"
+        if street:
+            where += f" AND upper(street) like {soql_string('%' + street.upper() + '%')}"
         return restaurants_from_rows(await self.rows(where, 1000))[:10]
 
     async def find(

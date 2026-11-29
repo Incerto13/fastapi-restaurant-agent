@@ -16,13 +16,14 @@ def build_server(data: InspectionData) -> MCPServer:
 
     @mcp.tool(annotations=READ_ONLY)
     async def search_restaurants(
-        name: str, borough: Borough | None = None
+        name: str, borough: Borough | None = None, street: str | None = None
     ) -> list[Restaurant]:
         """Find NYC restaurants by name (part of the name is enough, case doesn't
         matter). Returns up to 10, each with its camis ID, address and latest
-        letter grade. Chains and common names return several locations: use the
-        borough or address to pick the right one."""
-        return await data.search(name, borough)
+        letter grade. Common names have dozens of locations and only 10 come
+        back, so if the person mentions a street, pass its name (e.g. "Carmine",
+        "Houston") as street, and pass the borough when you know it."""
+        return await data.search(name, borough, street)
 
     @mcp.tool(annotations=READ_ONLY)
     async def find_restaurants(

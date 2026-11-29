@@ -1,5 +1,7 @@
+import pytest
+
 from eats.inspections import count_pests, group_inspections, restaurants_from_rows, soql_string
-from tests.fakes import ROWS
+from tests.fakes import ROWS, FakeData
 
 
 def test_soql_string_doubles_quotes():
@@ -32,3 +34,12 @@ def test_count_pests_counts_visits_not_rows():
     visits = group_inspections([r for r in ROWS if r["camis"] == "2"])
     assert count_pests(visits) == {"mice": 2, "roaches": 1}
     assert count_pests(group_inspections([r for r in ROWS if r["camis"] == "1"])) == {}
+
+
+@pytest.mark.anyio
+async def test_search_filters_by_street():
+    data = FakeData()
+    await data.search("joe's pizza", "Manhattan", "carmine")
+    assert data.queries == [
+        "upper(dba) like '%JOE''S PIZZA%' AND boro = 'Manhattan' AND upper(street) like '%CARMINE%'"
+    ]
