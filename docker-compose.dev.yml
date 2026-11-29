@@ -1,0 +1,14 @@
+# fastapi-restaurant-agent ("Should I eat here?"): runs the app locally on :8082.
+# Settings come from app.env: CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN. That
+# file stays out of git (.gitignore) and out of the image (.dockerignore).
+# run-docker.dev.sh starts it.
+services:
+  fastapi-restaurant-agent:
+    container_name: fastapi-restaurant-agent
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file: ./app.env
+    ports:
+      - "8082:8082"
+    restart: unless-stopped

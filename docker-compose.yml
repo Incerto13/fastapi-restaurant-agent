@@ -1,0 +1,10 @@
+# fastapi-restaurant-agent ("Should I eat here?"): builds and tags the image.
+# Nothing here runs it: for that, see docker-compose.dev.yml.
+# build-docker.sh runs `docker compose build` with this file.
+services:
+  fastapi-restaurant-agent:
+    image: incerto13/fastapi-restaurant-agent:${ENV:-local}-latest
+    container_name: fastapi-restaurant-agent
+    build:
+      context: .
+      dockerfile: Dockerfile
