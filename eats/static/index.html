@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Should I eat here?</title>
+<style>
+  :root { --bg: #fff; --text: #1d1d1f; --muted: #6b6b6b; --card: #f5f5f7; --eat: #1a7f37; --twice: #b26a00; --skip: #c62828; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #121212; --text: #eee; --muted: #a0a0a0; --card: #1e1e1e; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 28px 16px 40px; }
+  /* Hero: the photo, with the headline on a dark fade at the bottom. */
+  .hero { position: relative; height: 300px; overflow: hidden; background: #1d1d1f; }
+  .hero img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 62%; }
+  .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 20%, rgba(0, 0, 0, .55) 55%, rgba(0, 0, 0, .9) 100%); }
+  .hero .wrap { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; max-width: 640px; margin: 0 auto; padding: 0 16px 20px; color: #fff; }
+  h1 { margin: 0 0 4px; font-size: 34px; text-shadow: 0 1px 12px rgba(0, 0, 0, .4); }
+  .sub { margin: 0; color: rgba(255, 255, 255, .9); }
+  @media (max-width: 600px) {
+    .hero { height: 260px; }
+    .hero::after { background: linear-gradient(to bottom, rgba(0, 0, 0, .1) 0%, rgba(0, 0, 0, .7) 45%, rgba(0, 0, 0, .9) 100%); }
+    h1 { font-size: 28px; }
+  }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; font: inherit; padding: 10px 12px; border: 1px solid var(--muted); border-radius: 8px; background: var(--bg); color: var(--text); }
+  button { font: inherit; padding: 10px 16px; border: 0; border-radius: 8px; background: var(--text); color: var(--bg); cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .examples { color: var(--muted); font-size: 14px; margin: 8px 0 24px; }
+  .examples a { color: inherit; cursor: pointer; }
+  #steps { list-style: none; padding: 0; color: var(--muted); font-size: 14px; font-family: ui-monospace, Menlo, monospace; }
+  #summary { font-size: 19px; }
+  .card { background: var(--card); border-radius: 12px; padding: 14px 16px; margin: 12px 0; border-left: 6px solid var(--muted); }
+  .card.eat { border-color: var(--eat); } .card.think-twice { border-color: var(--twice); } .card.skip { border-color: var(--skip); }
+  .card h3 { margin: 0; font-size: 18px; } .card .where { color: var(--muted); font-size: 14px; }
+  .verdict { font-weight: 700; text-transform: uppercase; font-size: 13px; letter-spacing: .05em; }
+  .eat .verdict { color: var(--eat); } .think-twice .verdict { color: var(--twice); } .skip .verdict { color: var(--skip); }
+  .error { color: var(--skip); }
+  .scores { margin-top: 36px; border-top: 1px solid var(--card); padding-top: 12px; font-size: 15px; }
+  .scores summary { cursor: pointer; font-weight: 600; }
+  .scores p { margin: 10px 0; }
+  .scores table { border-collapse: collapse; margin: 10px 0; }
+  .scores td { padding: 4px 16px 4px 0; }
+  .scores td:first-child { font-variant-numeric: tabular-nums; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 28px; }
+  footer p { margin: 0 0 4px; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <img src="/static/katz-1600.jpg"
+       srcset="/static/katz-800.jpg 800w, /static/katz-1600.jpg 1600w"
+       sizes="100vw" width="1600" height="800" fetchpriority="high"
+       alt="Katz's Delicatessen on the corner of East Houston and Ludlow Streets, with its neon signs and a line of people outside">
+  <div class="wrap">
+    <h1>Should I eat here?</h1>
+    <p class="sub">Ask about any NYC restaurant. An AI agent reads the city's health inspection records and tells you straight.</p>
+  </div>
+</header>
+<main>
+  <form id="ask">
+    <input id="q" maxlength="300" placeholder="Is Katz's on Houston clean?" autocomplete="off" required>
+    <button id="go">Ask</button>
+  </form>
+  <p class="examples">Try: <a>Is Katz's on Houston clean?</a> · <a>Thai in the East Village with an A and no mice</a></p>
+  <ul id="steps"></ul>
+  <p id="summary"></p>
+  <div id="cards"></div>
+  <details class="scores">
+    <summary>How inspection scores work</summary>
+    <p>A score isn't out of anything. It's penalty points: an inspection starts at 0, and every violation the inspector finds adds points, more for serious ones (food at the wrong temperature, signs of mice) than for minor ones (a dirty floor). So <strong>lower is better</strong>, 0 is perfect, and there's no maximum.</p>
+    <table>
+      <tr><td>0–13 points</td><td>A</td></tr>
+      <tr><td>14–27 points</td><td>B</td></tr>
+      <tr><td>28 or more</td><td>C</td></tr>
+    </table>
+    <p>Most restaurants get an A. A restaurant whose first inspection scores 14 or more gets a re-inspection, and the grade comes from that.</p>
+  </details>
+  <footer>
+    <p>Data: NYC Department of Health restaurant inspection results, via NYC Open Data. Inspection records, not reviews.</p>
+  </footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const PESTS = { rats: "🐀", mice: "🐁", roaches: "🪳", flies: "🪰" };
+
+function describe(step) {
+  const a = step.args || {};
+  if (step.error) return `✗ answer rejected: ${step.error}`;
+  if (step.tool === "search_restaurants") return `→ searching for "${a.name}"${a.borough ? " in " + a.borough : ""}`;
+  if (step.tool === "find_restaurants") return `→ finding ${a.cuisine} in ${(a.zipcodes || []).join(", ")}`;
+  if (step.tool === "inspection_history") return `→ reading inspection history for ${a.camis}`;
+  return `→ ${step.tool}`;
+}
+
+function card(c) {
+  const el = document.createElement("div");
+  el.className = "card " + c.verdict.replace(" ", "-");
+  const pests = Object.entries(c.pests).map(([p, n]) => `${PESTS[p] || ""} ${p} ×${n}`).join("  ");
+  el.innerHTML = `<span class="verdict"></span><h3></h3><div class="where"></div><div class="facts"></div>`;
+  el.querySelector(".verdict").textContent = c.verdict;
+  el.querySelector("h3").textContent = c.name;
+  el.querySelector(".where").textContent = `${c.address}, ${c.borough} · ${c.cuisine}`;
+  el.querySelector(".facts").textContent =
+    `Grade ${c.grade || "pending"} · last inspected ${c.last_inspected || "never"}` +
+    (c.last_score != null ? ` (${c.last_score} points, lower is better)` : "") +
+    (pests ? ` · ${pests}` : " · no pests cited") +
+    (c.closures ? ` · closed ${c.closures}×` : "");
+  return el;
+}
+
+function ask(q) {
+  $("steps").replaceChildren(); $("cards").replaceChildren();
+  $("summary").textContent = ""; $("summary").className = "";
+  $("go").disabled = true;
+  const es = new EventSource("/ask?q=" + encodeURIComponent(q));
+  const done = () => { es.close(); $("go").disabled = false; };
+  es.addEventListener("step", (e) => {
+    const li = document.createElement("li");
+    li.textContent = describe(JSON.parse(e.data));
+    $("steps").append(li);
+  });
+  es.addEventListener("answer", (e) => {
+    const answer = JSON.parse(e.data);
+    $("summary").textContent = answer.summary;
+    answer.cards.forEach((c) => $("cards").append(card(c)));
+    done();
+  });
+  es.addEventListener("error", (e) => {
+    // A named "error" event from the server has data; a dropped or refused
+    // connection (a 429, say) has none.
+    $("summary").className = "error";
+    $("summary").textContent = e.data ? JSON.parse(e.data) : "Couldn't ask right now. Wait a minute and try again.";
+    done();
+  });
+}
+
+$("ask").addEventListener("submit", (e) => { e.preventDefault(); ask($("q").value.trim()); });
+document.querySelectorAll(".examples a").forEach((a) =>
+  a.addEventListener("click", () => { $("q").value = a.textContent; ask(a.textContent); }));
+</script>
+</body>
+</html>
