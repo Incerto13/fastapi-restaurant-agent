@@ -35,7 +35,7 @@ class WorkersAI:
         self.url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions"
         self.headers = {"Authorization": f"Bearer {token}"}
         self.model = model
-        self.http = http or httpx.AsyncClient(timeout=45)
+        self.http = http or httpx.AsyncClient(timeout=90)
 
     async def chat(self, messages: list[dict], tools: list[dict]) -> Reply:
         resp = await self.http.post(

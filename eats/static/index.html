@@ -29,10 +29,23 @@
   .examples a { color: inherit; cursor: pointer; }
   #steps { list-style: none; padding: 0; color: var(--muted); font-size: 14px; font-family: ui-monospace, Menlo, monospace; }
   #summary { font-size: 19px; }
+  #summary .place { display: block; font-weight: 700; }
+  #hint { color: var(--muted); font-size: 14px; margin: -8px 0 0; }
+  .card.pickable { cursor: pointer; }
+  .card.selected { outline: 3px solid var(--text); outline-offset: 2px; }
   .card { background: var(--card); border-radius: 12px; padding: 14px 16px; margin: 12px 0; border-left: 6px solid var(--muted); }
   .card.eat { border-color: var(--eat); } .card.think-twice { border-color: var(--twice); } .card.skip { border-color: var(--skip); }
   .card h3 { margin: 0; font-size: 18px; } .card .where { color: var(--muted); font-size: 14px; }
   .verdict { font-weight: 700; text-transform: uppercase; font-size: 13px; letter-spacing: .05em; }
+  .card .grade-line { margin-top: 8px; color: var(--muted); }
+  .card .score-line { color: var(--muted); }
+  .card .grade { font-weight: 700; font-size: 18px; color: var(--text); }
+  .card .note { font-style: italic; color: var(--muted); }
+  .card .reasons { margin: 6px 0 4px; font-weight: 600; }
+  .card .cited { margin: 0 0 6px 14px; font-size: 14px; }
+  .card .cited summary { cursor: pointer; color: var(--text); }
+  .card .cited ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+  .card .cited.none { color: var(--muted); }
   .eat .verdict { color: var(--eat); } .think-twice .verdict { color: var(--twice); } .skip .verdict { color: var(--skip); }
   .error { color: var(--skip); }
   .scores { margin-top: 36px; border-top: 1px solid var(--card); padding-top: 12px; font-size: 15px; }
@@ -59,12 +72,14 @@
 </header>
 <main>
   <form id="ask">
-    <input id="q" maxlength="300" placeholder="Is Katz's on Houston clean?" autocomplete="off" required>
+    <input id="q" minlength="2" maxlength="300" placeholder="Is Katz's on Houston clean?" autocomplete="off" required>
     <button id="go">Ask</button>
   </form>
-  <p class="examples">Try: <a>Is Katz's on Houston clean?</a> · <a>Thai in the East Village with an A and no mice</a></p>
+  <p class="examples">Try: <a>Is Katz's on Houston clean?</a> · <a>Thai in the East Village with an A and no mice</a><br>
+    Or just type a restaurant's name or address: <a>Katz's Delicatessen</a> · <a>205 East Houston Street</a></p>
   <ul id="steps"></ul>
-  <p id="summary"></p>
+  <p id="summary" aria-live="polite"></p>
+  <p id="hint"></p>
   <div id="cards"></div>
   <details class="scores">
     <summary>How inspection scores work</summary>
@@ -86,32 +101,147 @@ const PESTS = { rats: "🐀", mice: "🐁", roaches: "🪳", flies: "🪰" };
 
 function describe(step) {
   const a = step.args || {};
-  if (step.error) return `✗ answer rejected: ${step.error}`;
-  if (step.tool === "search_restaurants") return `→ searching for "${a.name}"${a.borough ? " in " + a.borough : ""}`;
-  if (step.tool === "find_restaurants") return `→ finding ${a.cuisine} in ${(a.zipcodes || []).join(", ")}`;
+  if (step.error) return `✗ ${step.tool} refused: ${step.error}`;
+  if (step.tool === "search_restaurants") {
+    const at = [a.building, a.street].filter(Boolean).join(" ");
+    return "→ searching" + (a.name ? ` for "${a.name}"` : "") + (at ? ` at ${at}` : "") + (a.borough ? ` in ${a.borough}` : "");
+  }
+  if (step.tool === "recommend_restaurants") {
+    const wants = [a.grade ? `grade ${a.grade}` : "", ...(a.avoid || []).map((p) => `no ${p}`)].filter(Boolean);
+    return `→ finding ${a.cuisine} in ${(a.zipcodes || []).join(", ")}` + (wants.length ? ` (${wants.join(", ")})` : "");
+  }
   if (step.tool === "inspection_history") return `→ reading inspection history for ${a.camis}`;
   return `→ ${step.tool}`;
+}
+
+// The letter a score falls in, as in the "How inspection scores work" table.
+const band = (score) => (score <= 13 ? "A" : score <= 27 ? "B" : "C");
+
+// One line of the card: parts are text, or [text, className] for a <span>.
+function line(className, ...parts) {
+  const div = document.createElement("div");
+  div.className = className;
+  for (const part of parts) {
+    if (typeof part === "string") { div.append(part); continue; }
+    const span = document.createElement("span");
+    span.textContent = part[0];
+    span.className = part[1];
+    div.append(span);
+  }
+  return div;
+}
+
+// The grade and the latest inspection get a line each, because they can be
+// different visits: an initial inspection scoring 14+ issues no grade, and a
+// re-inspection weeks later decides it, so the city's newest grade is older.
+// What one inspection cited: pest evidence and conditions that attract pests
+// up front, then every violation in the city's own words when opened. The
+// city publishes only the total score, not the points for each violation.
+const PEST_CONDITIONS = { "08A": "conditions that attract pests" };
+
+function cited(pests, violations) {
+  if (!violations.length) return line("cited none", "No violations cited");
+  const flags = [
+    ...pests.map((p) => `${PESTS[p] || ""} evidence of ${p}`),
+    ...[...new Set(violations.map((v) => PEST_CONDITIONS[v.code]).filter(Boolean))].map((t) => `⚠️ ${t}`),
+  ];
+  const n = violations.length;
+  const el = document.createElement("details");
+  el.className = "cited";
+  const summary = document.createElement("summary");
+  summary.textContent = [...flags, `${n} violation${n === 1 ? "" : "s"} cited`].join(" · ");
+  const list = document.createElement("ul");
+  for (const v of violations) {
+    const li = document.createElement("li");
+    li.textContent = v.description + (v.critical ? " (critical)" : "");
+    list.append(li);
+  }
+  el.append(summary, list);
+  return el;
+}
+
+function gradeLines(c) {
+  const lines = [];
+  const graded = (g) => ["A", "B", "C"].includes(g);
+  lines.push(c.grade
+    ? line("grade-line", [`Grade ${c.grade}`, "grade"], ` · issued ${c.grade_date}`)
+    : line("grade-line", [c.latest_date ? "No letter grade yet" : "Not inspected yet", "grade"]));
+  if (c.latest_date) {
+    lines.push(line("score-line",
+      [`${c.latest_score} points`, "grade"],
+      ` · latest inspection ${c.latest_date} (${c.latest_kind}) · ${band(c.latest_score)} range, lower is better`));
+    if (!graded(c.latest_grade)) {
+      lines.push(line("facts note", c.grade_pending
+        ? "No grade issued yet: a re-inspection decides it."
+        : "No grade issued at this inspection."));
+    }
+    lines.push(cited(c.latest_pests, c.latest_violations));
+  }
+  // The scored inspection before: the summary may talk about it, so it's here.
+  if (c.previous_date) {
+    const result = graded(c.previous_grade) ? `graded ${c.previous_grade}` : "no grade issued";
+    lines.push(line("score-line",
+      [`${c.previous_score} points`, "grade"],
+      ` · inspection before, ${c.previous_date} (${c.previous_kind}) · ${band(c.previous_score)} range · ${result}`));
+    lines.push(cited(c.previous_pests, c.previous_violations));
+  }
+  return lines;
 }
 
 function card(c) {
   const el = document.createElement("div");
   el.className = "card " + c.verdict.replace(" ", "-");
-  const pests = Object.entries(c.pests).map(([p, n]) => `${PESTS[p] || ""} ${p} ×${n}`).join("  ");
-  el.innerHTML = `<span class="verdict"></span><h3></h3><div class="where"></div><div class="facts"></div>`;
+  // Counts are inspections that cited the pest, not sightings: "flies at 2 inspections".
+  const pests = Object.entries(c.pests)
+    .map(([p, n]) => `${PESTS[p] || ""} ${p} at ${n} inspection${n === 1 ? "" : "s"}`).join(" · ");
+  el.innerHTML = `<span class="verdict"></span><h3></h3><div class="where"></div>`;
   el.querySelector(".verdict").textContent = c.verdict;
   el.querySelector("h3").textContent = c.name;
   el.querySelector(".where").textContent = `${c.address}, ${c.borough} · ${c.cuisine}`;
-  el.querySelector(".facts").textContent =
-    `Grade ${c.grade || "pending"} · last inspected ${c.last_inspected || "never"}` +
-    (c.last_score != null ? ` (${c.last_score} points, lower is better)` : "") +
-    (pests ? ` · ${pests}` : " · no pests cited") +
-    (c.closures ? ` · closed ${c.closures}×` : "");
+  // Why this verdict, from the app's rules (eats/verdict.py).
+  const why = c.reasons.join("; ");
+  el.append(line("reasons", why.charAt(0).toUpperCase() + why.slice(1) + "."));
+  el.append(...gradeLines(c));
+  const closed = c.closures ? ` · closed by the Health Department ${c.closures}×` : "";
+  el.append(line("facts", pests
+    ? `Last 3 years: ${pests}${closed}`
+    : `No pests cited in the last 3 years${closed}`));
   return el;
 }
 
+// "KATZ'S DELICATESSEN" -> "Katz's Delicatessen".
+const titleCase = (s) => s.split(/\s+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ");
+
+// The summary is about one restaurant: the selected card. Every card's summary
+// came with the answer (written by code from its record), so switching is instant.
+function select(cards, els, i, scroll = true) {
+  const c = cards[i];
+  const place = document.createElement("strong");
+  place.className = "place";
+  place.textContent = `${titleCase(c.name)}, ${titleCase(c.address)}, ${c.borough}`;
+  $("summary").replaceChildren(place, c.summary);
+  els.forEach((el, n) => {
+    el.classList.toggle("selected", els.length > 1 && n === i);
+    if (els.length > 1) el.setAttribute("aria-pressed", String(n === i));
+  });
+  if (scroll) $("summary").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+// Same limits as the server's /ask. Checked here because a refused request
+// (422, or 429 from the rate limit) reaches EventSource as a bare "error" with
+// no body, so the page couldn't say why.
+const MIN_Q = 2, MAX_Q = 300;
+
 function ask(q) {
   $("steps").replaceChildren(); $("cards").replaceChildren();
-  $("summary").textContent = ""; $("summary").className = "";
+  $("summary").textContent = ""; $("summary").className = ""; $("hint").textContent = "";
+  if (q.length < MIN_Q || q.length > MAX_Q) {
+    $("summary").className = "error";
+    $("summary").textContent = q.length < MIN_Q
+      ? `Type at least ${MIN_Q} characters.`
+      : `Keep it under ${MAX_Q} characters.`;
+    return;
+  }
   $("go").disabled = true;
   const es = new EventSource("/ask?q=" + encodeURIComponent(q));
   const done = () => { es.close(); $("go").disabled = false; };
@@ -122,8 +252,26 @@ function ask(q) {
   });
   es.addEventListener("answer", (e) => {
     const answer = JSON.parse(e.data);
-    $("summary").textContent = answer.summary;
-    answer.cards.forEach((c) => $("cards").append(card(c)));
+    if (!answer.cards.length) {
+      $("summary").textContent = answer.summary;
+    } else {
+      const els = answer.cards.map(card);
+      $("cards").append(...els);
+      if (els.length > 1) {
+        $("hint").textContent = "Best match first. Select another restaurant to see its summary.";
+        els.forEach((el, i) => {
+          el.classList.add("pickable");
+          el.tabIndex = 0;
+          el.setAttribute("role", "button");
+          el.addEventListener("click", () => select(answer.cards, els, i));
+          el.addEventListener("keydown", (e) => {
+            if (e.target !== el) return;  // Enter on a "violations cited" toggle opens it
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(answer.cards, els, i); }
+          });
+        });
+      }
+      select(answer.cards, els, 0, false);
+    }
     done();
   });
   es.addEventListener("error", (e) => {

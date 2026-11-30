@@ -59,6 +59,8 @@ def test_limits_and_validation(monkeypatch):
         assert other.status_code == 200
         # Too long: refused before the agent runs (but it still used a token).
         assert client.get("/ask", params={"q": "x" * 301}, headers={"CloudFront-Viewer-Address": "198.51.100.7:1"}).status_code == 422
+        # Too short: one character. Two is enough for a name like "Ix".
+        assert client.get("/ask", params={"q": "x"}, headers={"CloudFront-Viewer-Address": "198.51.100.8:1"}).status_code == 422
 
 
 def test_mcp_mounted(monkeypatch):
@@ -71,3 +73,9 @@ def test_mcp_mounted(monkeypatch):
         )
         assert resp.status_code == 200, resp.text
         assert resp.json()["result"]["serverInfo"]["name"] == "nyc-restaurant-inspections"
+
+
+def test_timeout_message(monkeypatch):
+    with make_client([httpx.ReadTimeout("slow")], monkeypatch) as client:
+        got = events(client.get("/ask", params={"q": "anything at all"}).text)
+        assert got == [("error", "The question timed out: the AI took too long to respond. Try again, or ask about one restaurant.")]

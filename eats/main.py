@@ -63,7 +63,7 @@ def create_app(llm: WorkersAI | None = None, http: httpx.AsyncClient | None = No
         return {"status": "ok"}
 
     @app.get("/ask", response_class=EventSourceResponse, dependencies=[Depends(rate_limit)])
-    async def ask(q: str = Query(min_length=3, max_length=300)) -> AsyncIterable[ServerSentEvent]:
+    async def ask(q: str = Query(min_length=2, max_length=300)) -> AsyncIterable[ServerSentEvent]:
         events: asyncio.Queue[ServerSentEvent | None] = asyncio.Queue()
 
         async def on_step(step: dict) -> None:
@@ -78,6 +78,9 @@ def create_app(llm: WorkersAI | None = None, http: httpx.AsyncClient | None = No
             except Exception as err:
                 if out_of_quota(err):
                     message = "Today's free AI allowance is used up. Try again tomorrow."
+                elif isinstance(err, httpx.TimeoutException):
+                    log.warning("ask timed out: %r", q)
+                    message = "The question timed out: the AI took too long to respond. Try again, or ask about one restaurant."
                 else:
                     log.exception("ask failed: %r", q)
                     message = "Something went wrong. Try again."

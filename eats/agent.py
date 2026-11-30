@@ -6,23 +6,18 @@ from collections.abc import Awaitable, Callable
 from mcp import Client
 from mcp.server.mcpserver import MCPServer
 
-from eats.answer import ANSWER_TOOL, Answer, AnswerError, Seen, check_answer
+from eats.answer import ANSWER_TOOL, Answer, AnswerError, Seen, check_answer, recommended_answer
 from eats.llm import WorkersAI
 
-SYSTEM_PROMPT = """You help people in New York City decide whether to eat at a restaurant, using the city's Health Department inspection records.
+SYSTEM_PROMPT = """You help people in New York City look up restaurants in the city's Health Department inspection records. Your job is only to find the restaurants they mean. You don't judge them or write the answer: each restaurant's verdict comes from fixed rules (inspection_history's verdict and reasons), and the page writes the summary from the records.
 
 How to work:
-- If they name a restaurant, call search_restaurants. If several locations match, pick the one that fits what they said (borough, street); if you can't tell, give a verdict on each, up to 3.
-- If they describe what they want (a cuisine and a neighborhood), turn the neighborhood into ZIP codes and call find_restaurants, then check the most promising few.
-- Call inspection_history for every restaurant before you give a verdict on it.
-- Finish by calling answer. Never answer in plain text.
-
-Verdicts:
-- eat: grade A, and no rats, mice or roaches at the last two inspections.
-- think twice: an A or B with pests in its history, or a high score at the last visit.
-- skip: grade C, closed by the Health Department, or pests at the last two inspections.
-
-In the summary, say which inspection you're describing ("in March 2026"), mention pests and closures plainly, and don't exaggerate: these are inspection records, not reviews."""
+- If they name a restaurant, call search_restaurants with the name exactly as they wrote it: don't shorten or change it ("green streets" stays "green streets"), and leave out words that aren't the name ("on Houston" is a street, not part of the name). If several locations match, pick the one that fits what they said (borough, street); if you can't tell, pick each, up to 3.
+- If they give an address, pass the building number and street to search_restaurants, with the name if they gave one.
+- If every search result's match is "partial", none of them is the place they asked about: call answer with no picks.
+- If they describe what they want (a cuisine and a neighborhood), turn the neighborhood into ZIP codes and call recommend_restaurants once, with grade if they asked for one and avoid for any pests they want to avoid. That finishes the answer: don't call anything after it.
+- Call inspection_history for every restaurant you pick.
+- Finish by calling answer with the picks' camis IDs. Never answer in plain text."""
 
 
 class TooManySteps(Exception):
@@ -62,6 +57,15 @@ def result_text(result) -> str:
     if result.structured_content is not None and not result.is_error:
         return json.dumps(result.structured_content)
     return "\n".join(c.text for c in result.content if c.type == "text")
+
+
+def unknown_camis(args: dict, seen: Seen, question: str) -> str | None:
+    """The camis in an inspection_history call, if no search returned it and
+    the person didn't type it themselves; otherwise None."""
+    camis = str(args.get("camis", "")).strip()
+    if camis in seen.restaurants or (camis and camis in question):
+        return None
+    return camis
 
 
 class Agent:
@@ -140,11 +144,23 @@ class Agent:
                         answer.input_tokens = input_tokens
                         answer.output_tokens = output_tokens
                         return answer
+                elif name == "inspection_history" and (camis := unknown_camis(args, seen, question)):
+                    # Seen live: the model mistyped or made up IDs. Only look
+                    # up restaurants a search actually returned.
+                    content = (f"error: {camis!r} wasn't returned by any search; use a camis "
+                               "from search_restaurants")
+                    await on_step({"tool": name, "args": args, "error": content[7:]})
                 else:
                     await on_step({"tool": name, "args": args})
                     result = await client.call_tool(name, args)
                     if not result.is_error:
                         seen.add(name, result.structured_content)
+                        if name == "recommend_restaurants":
+                            # Code chose and judged these: nothing left for the model to do.
+                            answer = recommended_answer(args, seen.recommended)
+                            answer.input_tokens = input_tokens
+                            answer.output_tokens = output_tokens
+                            return answer
                     content = result_text(result)
                 messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
 

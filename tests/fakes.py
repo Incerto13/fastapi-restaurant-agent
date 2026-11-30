@@ -1,6 +1,7 @@
 """Canned inspection rows and a fake Workers AI, shared by the tests."""
 
 import json
+import re
 
 import httpx
 
@@ -41,8 +42,21 @@ ROWS = [
 ]
 
 
+# Cafe Rue Dix's real pattern: an A in January 2025, then an initial inspection
+# in October 2026 that scored 37 and issued no grade (a re-inspection decides
+# it), plus an administrative visit after it with no score.
+PENDING_ROWS = [
+    row("4", "CAFE RUE DIX", "2026-10-30", "Administrative Miscellaneous / Initial Inspection"),
+    row("4", "CAFE RUE DIX", "2026-10-22", "Cycle Inspection / Initial Inspection", 37, None, "04L"),
+    row("4", "CAFE RUE DIX", "2026-10-22", "Cycle Inspection / Initial Inspection", 37, None, "04M"),
+    row("4", "CAFE RUE DIX", "2025-01-15", "Cycle Inspection / Initial Inspection", 5, "A", "10F"),
+]
+
+
 class FakeData(InspectionData):
-    """Answers every query from ROWS, filtered the way the real one would be."""
+    """Answers every query from its rows, filtered the way the real one would
+    be where the tests need it (by camis); candidates() returns every
+    restaurant, so the ranking in search() does the filtering."""
 
     def __init__(self, rows=ROWS):
         self.all = rows
@@ -53,7 +67,20 @@ class FakeData(InspectionData):
         if "camis = '" in where:
             camis = where.split("camis = '")[1].split("'")[0]
             return [r for r in self.all if r["camis"] == camis and not r["inspection_date"].startswith("1900")]
+        if where.startswith("camis in ("):
+            ids = set(re.findall(r"'([^']*)'", where))
+            return [r for r in self.all if r["camis"] in ids]
+        if "inspection_date >" in where:
+            return [r for r in self.all if not r["inspection_date"].startswith("1900")]
         return list(self.all)
+
+    async def candidates(self, where, limit=5000):
+        self.queries.append(where)
+        last: dict[tuple[str, str], str] = {}
+        for r in self.all:
+            key = (r["camis"], r["dba"])
+            last[key] = max(last.get(key, ""), r["inspection_date"])
+        return [{"camis": c, "dba": d, "last": t} for (c, d), t in last.items()]
 
 
 def tool_call(name, args, call_id="c1", as_object=False):
@@ -76,6 +103,8 @@ def fake_llm(turns):
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(json.loads(request.content))
         message = turns.pop(0)
+        if isinstance(message, Exception):
+            raise message  # e.g. httpx.ReadTimeout: Cloudflare took too long
         if isinstance(message, httpx.Response):
             return message
         return httpx.Response(200, json={
